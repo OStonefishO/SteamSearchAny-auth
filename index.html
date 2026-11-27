@@ -174,13 +174,28 @@ function viewHome() {
 
 /* ---------- 启动 ---------- */
 (function boot() {
+  const rawHash = (location.hash || '') + (location.search || '');
   const parsed = parseHash();
-  if (!parsed) { viewHome(); return; }
+
+  // 没拿到 access_token 但 URL 里带 code（PKCE 流程）→ 无法在本页完成，引导回主站
+  if (!parsed) {
+    if (/recovery/i.test(rawHash)) {
+      view.innerHTML =
+        '<h1>链接无法直接使用</h1>' +
+        '<p class="hint">这封邮件的重置链接是在别的浏览器里申请的，无法在这里完成验证。<br>请回到申请重置的那个浏览器打开，或在主站用「账号密码」登录后到账号面板修改密码。</p>' +
+        '<button id="go">回到主站登录</button>';
+      document.getElementById('go').onclick = () => (location.href = MAIN);
+      return;
+    }
+    viewHome();
+    return;
+  }
 
   const sess = saveSession(parsed);
   try { history.replaceState(null, '', location.pathname); } catch {}
 
-  if (parsed.type === 'recovery') {
+  // 只要是 recovery 流程（type=recovery，或整条 URL 里出现 recovery）都进重设密码
+  if (parsed.type === 'recovery' || /recovery/i.test(rawHash)) {
     viewReset(parsed.access_token, sess.email);
     return;
   }
