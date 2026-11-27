@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Steam 灯塔 · 账号中心</title>
+<style>
+  :root {
+    --bg: #070d13; --panel: #0d1620; --line: #1c2b38; --line2: #26394a;
+    --text: #e8f1f8; --text2: #a9bccb; --text3: #7b93a6; --accent: #45bdf7;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: grid; place-items: center;
+    background: radial-gradient(900px 500px at 20% 0%, #0d2233 0%, var(--bg) 60%);
+    color: var(--text); font: 14px/1.6 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    padding: 24px;
+  }
+  .card {
+    width: min(440px, 100%); background: var(--panel); border: 1px solid var(--line);
+    border-radius: 16px; padding: 26px 24px;
+    box-shadow: 0 30px 80px -40px #000;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; }
+  .brand .mark {
+    width: 32px; height: 32px; border-radius: 9px;
+    background: linear-gradient(180deg, #7fd4fb, #2d93c9); display: grid; place-items: center;
+    font-size: 17px;
+  }
+  .brand .t { font-weight: 700; letter-spacing: .02em; }
+  .brand .s { font-size: 11.5px; color: var(--text3); }
+  h1 { font-size: 19px; margin: 0 0 6px; }
+  p.hint { color: var(--text3); font-size: 12.5px; margin: 0 0 18px; }
+  label { display: block; font-size: 11.5px; color: var(--text3); margin: 14px 0 6px; }
+  input {
+    width: 100%; height: 42px; padding: 0 12px; border-radius: 10px;
+    background: #0a141d; border: 1px solid var(--line2); color: var(--text);
+    font-size: 14px; outline: none;
+  }
+  input:focus { border-color: var(--accent); }
+  button {
+    width: 100%; height: 44px; margin-top: 16px; border: 0; border-radius: 10px;
+    background: linear-gradient(180deg, #7fd4fb, #45bdf7); color: #06161f;
+    font-size: 14px; font-weight: 700; cursor: pointer;
+  }
+  button:disabled { opacity: .6; cursor: default; }
+  .msg { font-size: 12.5px; margin-top: 12px; min-height: 18px; }
+  .ok { color: #b6e04a; } .err { color: #f4736f; } .dim { color: var(--text3); }
+  a.link { color: var(--accent); text-decoration: none; }
+  .foot { margin-top: 18px; font-size: 11.5px; color: var(--text3); text-align: center; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="brand">
+    <div class="mark">🔺</div>
+    <div>
+      <div class="t">Steam 灯塔</div>
+      <div class="s">账号中心 · 登录与密码</div>
+    </div>
+  </div>
+  <div id="view"></div>
+  <div class="foot">这是 Steam 灯塔 的账号中转页 · <a class="link" id="homeLink" href="https://ostonefisho.github.io/SteamSearchAny-web/">回到主站</a></div>
+</div>
+
+<script>
+const CFG = {
+  url: 'https://rqjfdaxwqzulqxpwwmej.supabase.co',
+  anonKey: 'sb_publishable_CC_Vzm7CZ6u70nH0LfpU-Q_tUgTMz2a',
+};
+const MAIN = 'https://ostonefisho.github.io/SteamSearchAny-web/';
+const AUTH_KEY = 'lh.auth';
+const view = document.getElementById('view');
+
+function saveSession(d) {
+  const s = {
+    access_token: d.access_token,
+    refresh_token: d.refresh_token,
+    expires_at: Date.now() + (d.expires_in || 3600) * 1000,
+    email: (d.user && d.user.email) || d.email || null,
+    uid: d.user && d.user.id,
+  };
+  try { localStorage.setItem(AUTH_KEY, JSON.stringify(s)); } catch {}
+  return s;
+}
+function readSession() {
+  try { return JSON.parse(localStorage.getItem(AUTH_KEY) || 'null'); } catch { return null; }
+}
+function parseHash() {
+  const h = (location.hash || '').replace(/^#/, '');
+  if (!h) return null;
+  const p = new URLSearchParams(h);
+  const access = p.get('access_token');
+  if (!access) return null;
+  return {
+    access_token: access,
+    refresh_token: p.get('refresh_token'),
+    expires_in: Number(p.get('expires_in') || 3600),
+    type: p.get('type'),
+  };
+}
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+async function api(path, opts) {
+  const o = opts || {};
+  const res = await fetch(CFG.url + path, {
+    method: o.method || 'GET',
+    headers: Object.assign({
+      apikey: CFG.anonKey,
+      'Content-Type': 'application/json',
+    }, o.token ? { Authorization: 'Bearer ' + o.token } : {}),
+    body: o.body ? JSON.stringify(o.body) : undefined,
+  });
+  const text = await res.text();
+  const data = text ? JSON.parse(text) : null;
+  if (!res.ok) throw new Error((data && (data.message || data.msg || data.error_description)) || ('HTTP ' + res.status));
+  return data;
+}
+
+/* ---------- 视图 1：设置新密码 ---------- */
+function viewReset(token, email) {
+  view.innerHTML =
+    '<h1>设置新密码</h1>' +
+    '<p class="hint">' + (email ? '正在为 <b>' + esc(email) + '</b> 设置密码。' : '为你的账号设置一个新密码。') + '</p>' +
+    '<label>新密码（至少 6 位）</label><input id="p1" type="password" autocomplete="new-password" placeholder="至少 6 位">' +
+    '<label>再输一次确认</label><input id="p2" type="password" autocomplete="new-password" placeholder="再输一次">' +
+    '<button id="go">保存新密码</button>' +
+    '<div class="msg" id="m"></div>';
+  const m = document.getElementById('m');
+  document.getElementById('go').onclick = async () => {
+    const a = document.getElementById('p1').value;
+    const b = document.getElementById('p2').value;
+    if (!a || a.length < 6) { m.className = 'msg err'; m.textContent = '密码至少 6 位'; return; }
+    if (a !== b) { m.className = 'msg err'; m.textContent = '两次输入的密码不一致'; return; }
+    m.className = 'msg dim'; m.textContent = '保存中…';
+    try {
+      await api('/auth/v1/user', { method: 'PUT', token, body: { password: a } });
+      m.className = 'msg ok';
+      m.textContent = '✓ 密码已更新，正在跳回主站…';
+      setTimeout(() => (location.href = MAIN), 1200);
+    } catch (e) {
+      m.className = 'msg err';
+      m.textContent = '失败：' + e.message;
+    }
+  };
+}
+
+/* ---------- 视图 2：登录成功 ---------- */
+function viewDone(email) {
+  view.innerHTML =
+    '<h1>登录成功</h1>' +
+    '<p class="hint">' + (email ? esc(email) + ' ' : '') + '已在浏览器里保存登录状态。' +
+    '<br>如果是从手机点开邮件链接，可以把这个页面的地址复制到电脑打开，或者在主站用邮箱+密码登录。</p>' +
+    '<button id="go">进入 Steam 灯塔</button>' +
+    '<div class="msg" id="m"></div>';
+  document.getElementById('go').onclick = () => (location.href = MAIN);
+  setTimeout(() => (location.href = MAIN), 1500);
+}
+
+/* ---------- 视图 3：无 token，给入口 ---------- */
+function viewHome() {
+  const s = readSession();
+  view.innerHTML =
+    '<h1>' + (s && s.email ? '已登录' : '账号中心') + '</h1>' +
+    '<p class="hint">' + (s && s.email
+      ? '当前账号：<b>' + esc(s.email) + '</b>'
+      : '这个页面用于处理邮件链接、密码重置等账号事件。正常登录请回主站。') + '</p>' +
+    (s && s.email ? '<button id="go">进入 Steam 灯塔</button><div class="msg" id="m"></div>' : '');
+  const go = document.getElementById('go');
+  if (go) go.onclick = () => (location.href = MAIN);
+}
+
+/* ---------- 启动 ---------- */
+(function boot() {
+  const parsed = parseHash();
+  if (!parsed) { viewHome(); return; }
+
+  const sess = saveSession(parsed);
+  try { history.replaceState(null, '', location.pathname); } catch {}
+
+  if (parsed.type === 'recovery') {
+    viewReset(parsed.access_token, sess.email);
+    return;
+  }
+  viewDone(sess.email);
+})();
+</script>
+</body>
+</html>
